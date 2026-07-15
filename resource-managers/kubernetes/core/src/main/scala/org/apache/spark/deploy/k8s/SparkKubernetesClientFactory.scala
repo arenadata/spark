@@ -18,7 +18,6 @@ package org.apache.spark.deploy.k8s
 
 import java.io.File
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.google.common.base.Charsets
 import com.google.common.io.Files
 import io.fabric8.kubernetes.client.{ConfigBuilder, KubernetesClient, KubernetesClientBuilder}
@@ -100,8 +99,12 @@ private[spark] object SparkKubernetesClientFactory extends Logging {
       }.withOption(namespace) {
         (ns, configBuilder) => configBuilder.withNamespace(ns)
       }.build()
-    logDebug("Kubernetes client config: " +
-      new ObjectMapper().writerWithDefaultPrettyPrinter().writeValueAsString(config))
+    // Log only non-sensitive fields. Serializing the whole Config would leak credentials
+    // such as the OAuth token, client key, and certificate data.
+    logDebug(s"Kubernetes client config: masterUrl=${config.getMasterUrl}, " +
+      s"namespace=${config.getNamespace}, apiVersion=${config.getApiVersion}, " +
+      s"requestTimeout=${config.getRequestTimeout}, " +
+      s"connectionTimeout=${config.getConnectionTimeout}, trustCerts=${config.isTrustCerts}")
     // No explicit HttpClient.Factory here. The okhttp transport was dropped
     // because it pins okhttp 3.12.12 (GHSA-3cqm-mf7h-prrj), so the client picks up the
     // single transport on the classpath (kubernetes-httpclient-jdk) via the ServiceLoader.
