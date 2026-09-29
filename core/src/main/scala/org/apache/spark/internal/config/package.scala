@@ -794,6 +794,21 @@ package object config {
       .toSequence
       .createWithDefault(Nil)
 
+  private[spark] val YARN_KERBEROS_CREDENTIAL_PROVIDER_RENEWAL_EXCLUDE =
+    ConfigBuilder("spark.yarn.kerberos.renewal.excludeCredentialProviders")
+      .doc("The list of hosts of Hadoop credential providers that will be excluded from " +
+        "delegation token renewal at resource scheduler, each given as a provider URI, as " +
+        "protocol@host:port, as host:port or as a host name, compared case-insensitively. " +
+        "Delegation tokens of the credential providers in " +
+        "hadoop.security.credential.provider.path on these hosts are obtained with no renewer, " +
+        "so YARN Resource Manager won't renew them. " +
+        "Any application running longer than the original token expiration that tries to use " +
+        "such a token will likely fail.")
+      .version("3.5.4")
+      .stringConf
+      .toSequence
+      .createWithDefault(Nil)
+
   private[spark] val EXECUTOR_INSTANCES = ConfigBuilder("spark.executor.instances")
     .version("1.0.0")
     .intConf

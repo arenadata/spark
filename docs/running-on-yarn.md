@@ -814,6 +814,19 @@ staging directory of the Spark application.
   </td>
   <td>3.2.0</td>
 </tr>
+<tr>
+  <td><code>spark.yarn.kerberos.renewal.excludeCredentialProviders</code></td>
+  <td>(none)</td>
+  <td>
+    A comma-separated list of hosts of Hadoop credential providers whose delegation tokens are obtained with no renewer, each
+    given as a provider URI (as in <code>hadoop.security.credential.provider.path</code>), as <code>protocol@host:port</code>,
+    as <code>host:port</code> or as a host name, compared case-insensitively. For example,
+    <code>spark.yarn.kerberos.renewal.excludeCredentialProviders=vault://https@vault1.com:8200,vault2.com</code>. YARN Resource
+    Manager won't renew these tokens, so any application running longer than the original token expiration that tries to use
+    them will likely fail.
+  </td>
+  <td>3.5.4</td>
+</tr>
 </table>
 
 ## Troubleshooting Kerberos
