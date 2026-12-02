@@ -26,7 +26,7 @@
   </parent>
   <groupId>org.apache.spark</groupId>
   <artifactId>spark-parent_2.13</artifactId>
-  <version>3.5.4.5-4.4.0-1</version>
+  <version>3.5.4.6-4.5.0-0</version>
   <packaging>pom</packaging>
   <name>Spark Project Parent POM</name>
   <url>https://spark.apache.org/</url>
@@ -133,8 +133,8 @@
     <hive.group>org.apache.hive</hive.group>
     <hive.classifier>core</hive.classifier>
     <!-- Version used in Maven Hive dependency -->
-    <hive.version>2.3.10.3-4.4.0-2</hive.version>
-    <hive23.version>2.3.10.3-4.4.0-2</hive23.version>
+    <hive.version>2.3.10.4-4.5.0-0</hive.version>
+    <hive23.version>2.3.10.4-4.5.0-0</hive23.version>
     <!-- Version used for internal directory structure -->
     <hive.version.short>2.3</hive.version.short>
     <!-- note that this should be compatible with Kafka brokers version 0.10 and up -->
@@ -181,6 +181,9 @@
     <!--  org.apache.httpcomponents/httpclient-->
     <commons.httpclient.version>4.5.14</commons.httpclient.version>
     <commons.httpcore.version>4.4.16</commons.httpcore.version>
+    <!--  org.apache.httpcomponents.client5/httpclient5, used by libthrift and hive-jdbc -->
+    <httpclient5.version>5.5</httpclient5.version>
+    <httpcore5.version>5.3.4</httpcore5.version>
     <commons.math3.version>3.6.1</commons.math3.version>
     <!-- managed up from 3.2.1 for SPARK-11652 -->
     <commons.collections.version>3.2.2</commons.collections.version>
@@ -228,7 +231,7 @@
     <joda.version>2.12.5</joda.version>
     <jodd.version>3.5.2</jodd.version>
     <jsr305.version>3.0.0</jsr305.version>
-    <libthrift.version>0.16.0</libthrift.version>
+    <libthrift.version>0.25.0</libthrift.version>
     <!-- Please don't upgrade the version to 4.10+, it depends on JDK 11 -->
     <antlr4.version>4.9.3</antlr4.version>
     <jpam.version>1.1</jpam.version>
@@ -338,9 +341,9 @@
     </extraJavaTestArgs>
   </properties>
   <distributionManagement>
-    <!-- Shares the id of the `arenadata` <repositories> entry below on purpose:
-         GitHub Packages needs credentials for reads as well as for deploys, and
-         a single id lets one <server> in settings.xml cover both. -->
+    <!-- Deploys still need GitHub credentials (a <server> with this id). Reads go through the
+         public `arenadata-public` mirror below, which uses a different id so those credentials
+         are never sent to it. -->
     <repository>
       <id>arenadata</id>
       <name>GitHub arenadata Apache Maven Packages</name>
@@ -378,8 +381,15 @@
       </snapshots>
     </repository>
     <repository>
-      <id>arenadata</id>
-      <url>https://maven.pkg.github.com/arenadata/*</url>
+      <!-- Public mirror that proxies the Arenadata GitHub Packages; no credentials needed. -->
+      <id>arenadata-public</id>
+      <url>https://maven.arenadata.io/arenadata</url>
+      <releases>
+        <enabled>true</enabled>
+      </releases>
+      <snapshots>
+        <enabled>false</enabled>
+      </snapshots>
     </repository>
   </repositories>
   <pluginRepositories>
@@ -716,6 +726,21 @@
         <groupId>org.apache.httpcomponents</groupId>
         <artifactId>httpcore</artifactId>
         <version>${commons.httpcore.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.httpcomponents.client5</groupId>
+        <artifactId>httpclient5</artifactId>
+        <version>${httpclient5.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.httpcomponents.core5</groupId>
+        <artifactId>httpcore5</artifactId>
+        <version>${httpcore5.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.httpcomponents.core5</groupId>
+        <artifactId>httpcore5-h2</artifactId>
+        <version>${httpcore5.version}</version>
       </dependency>
       <dependency>
         <groupId>org.rocksdb</groupId>
@@ -2508,7 +2533,7 @@
       <dependency>
         <groupId>org.apache.hive</groupId>
         <artifactId>hive-service-rpc</artifactId>
-        <version>4.3.0.2-4.4.0-0</version>
+        <version>4.3.0.3-4.5.0-0</version>
         <exclusions>
           <exclusion>
             <groupId>*</groupId>
@@ -2819,16 +2844,15 @@
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
           </exclusion>
-        </exclusions>
-      </dependency>
-      <dependency>
-        <groupId>org.apache.thrift</groupId>
-        <artifactId>libfb303</artifactId>
-        <version>0.9.3</version>
-        <exclusions>
+          <!-- libthrift needs jakarta.servlet only for TServlet, which the Thrift server does not use,
+               and does not use jakarta.annotation -->
           <exclusion>
-            <groupId>org.slf4j</groupId>
-            <artifactId>slf4j-api</artifactId>
+            <groupId>jakarta.servlet</groupId>
+            <artifactId>jakarta.servlet-api</artifactId>
+          </exclusion>
+          <exclusion>
+            <groupId>jakarta.annotation</groupId>
+            <artifactId>jakarta.annotation-api</artifactId>
           </exclusion>
         </exclusions>
       </dependency>
@@ -3152,8 +3176,6 @@
               -->
               <SPARK_LOCAL_HOSTNAME>localhost</SPARK_LOCAL_HOSTNAME>
               <SPARK_LOCAL_IP>127.0.0.1</SPARK_LOCAL_IP>
-              <GITHUB_USERNAME>${env.GITHUB_USERNAME}</GITHUB_USERNAME>
-              <GITHUB_TOKEN>${env.GITHUB_TOKEN}</GITHUB_TOKEN>
               <SPARK_DEBUG_SC_JVM_CLIENT>${env.SPARK_DEBUG_SC_JVM_CLIENT}</SPARK_DEBUG_SC_JVM_CLIENT>
             </environmentVariables>
             <systemPropertyVariables>
@@ -3171,9 +3193,12 @@
               <!-- Needed by sql/hive tests. -->
               <test.src.tables>src</test.src.tables>
               <hive.conf.validation>false</hive.conf.validation>
-              <spark.jars.ivySettings>${session.executionRootDirectory}/dev/ivysettings.xml</spark.jars.ivySettings>
-              <ghpkg.user>${env.GITHUB_USERNAME}</ghpkg.user>
-              <ghpkg.token>${env.GITHUB_TOKEN}</ghpkg.token>
+              <!--
+                Arenadata artifacts for ADD JAR ivy:// and spark.jars.packages. The mirror for
+                IsolatedClientLoader is set in sql/hive only: the Spark Connect client pushes every
+                spark.sql.* system property to its server, which stalls sessions with no server.
+              -->
+              <spark.jars.repositories>https://maven.arenadata.io/arenadata</spark.jars.repositories>
             </systemPropertyVariables>
             <failIfNoTests>false</failIfNoTests>
             <failIfNoSpecifiedTests>false</failIfNoSpecifiedTests>
@@ -3235,8 +3260,6 @@
               -->
               <SPARK_LOCAL_HOSTNAME>localhost</SPARK_LOCAL_HOSTNAME>
               <SPARK_LOCAL_IP>127.0.0.1</SPARK_LOCAL_IP>
-              <GITHUB_USERNAME>${env.GITHUB_USERNAME}</GITHUB_USERNAME>
-              <GITHUB_TOKEN>${env.GITHUB_TOKEN}</GITHUB_TOKEN>
               <SPARK_DEBUG_SC_JVM_CLIENT>${env.SPARK_DEBUG_SC_JVM_CLIENT}</SPARK_DEBUG_SC_JVM_CLIENT>
             </environmentVariables>
             <systemProperties>
@@ -3254,9 +3277,12 @@
               <spark.test.docker.removePulledImage>${spark.test.docker.removePulledImage}</spark.test.docker.removePulledImage>
               <!-- Needed by sql/hive tests. -->
               <test.src.tables>__not_used__</test.src.tables>
-              <spark.jars.ivySettings>${session.executionRootDirectory}/dev/ivysettings.xml</spark.jars.ivySettings>
-              <ghpkg.user>${env.GITHUB_USERNAME}</ghpkg.user>
-              <ghpkg.token>${env.GITHUB_TOKEN}</ghpkg.token>
+              <!--
+                Arenadata artifacts for ADD JAR ivy:// and spark.jars.packages. The mirror for
+                IsolatedClientLoader is set in sql/hive only: the Spark Connect client pushes every
+                spark.sql.* system property to its server, which stalls sessions with no server.
+              -->
+              <spark.jars.repositories>https://maven.arenadata.io/arenadata</spark.jars.repositories>
             </systemProperties>
             <tagsToExclude>${test.exclude.tags},${test.default.exclude.tags}</tagsToExclude>
             <tagsToInclude>${test.include.tags}</tagsToInclude>

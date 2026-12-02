@@ -22,7 +22,7 @@
   <parent>
     <groupId>org.apache.spark</groupId>
     <artifactId>spark-parent_2.13</artifactId>
-    <version>3.5.4.5-4.4.0-1</version>
+    <version>3.5.4.6-4.5.0-0</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
 
@@ -172,10 +172,6 @@
       <artifactId>libthrift</artifactId>
     </dependency>
     <dependency>
-      <groupId>org.apache.thrift</groupId>
-      <artifactId>libfb303</artifactId>
-    </dependency>
-    <dependency>
       <groupId>org.apache.derby</groupId>
       <artifactId>derby</artifactId>
     </dependency>
@@ -234,6 +230,10 @@
         <configuration>
           <!-- Specially disable assertions since some Hive tests fail them -->
           <argLine>-da -Xmx4g -XX:ReservedCodeCacheSize=${CodeCacheSize} ${extraJavaTestArgs} -Dio.netty.tryReflectionSetAccessible=true</argLine>
+          <systemProperties>
+            <!-- Lets IsolatedClientLoader download the Arenadata Hive and Hadoop artifacts. -->
+            <spark.sql.maven.additionalRemoteRepositories>https://maven-central.storage-download.googleapis.com/maven2/,https://maven.arenadata.io/arenadata</spark.sql.maven.additionalRemoteRepositories>
+          </systemProperties>
         </configuration>
       </plugin>
       <plugin>
