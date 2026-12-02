@@ -55,7 +55,7 @@ private class TokenIssuingCredentialProvider(uri: URI, conf: Configuration, serv
     TokenIssuingCredentialProvider.confs.add(conf)
     uri.getAuthority match {
       case "unreachable" => throw new IOException(s"Connection refused: $uri")
-      case "linkage" => throw new NoSuchMethodError("addDelegationTokens")
+      case "linkage" => throw TokenIssuingCredentialProvider.missingApi()
       case _ =>
     }
     val id = new TestDelegationTokenIdentifier(new Text(user.getUserName))
@@ -87,6 +87,8 @@ private object TokenIssuingCredentialProvider {
   val renewed = new ConcurrentLinkedQueue[String]()
   val cancelled = new ConcurrentLinkedQueue[String]()
   var renewalRefusedFor: String = null
+
+  def missingApi(): NoSuchMethodError = new NoSuchMethodError("addDelegationTokens")
 
   def reset(): Unit = {
     callers.clear()
