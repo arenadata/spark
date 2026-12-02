@@ -1545,6 +1545,8 @@ abstract class FsHistoryProviderSuite extends SparkFunSuite with Matchers with P
       val hadoopConf = SparkHadoopUtil.newConfiguration(conf)
       val fs = new Path(dir.getAbsolutePath).getFileSystem(hadoopConf)
 
+      // Manual clock so the clock always moves between scans; stale detection in
+      // checkForLogs() only drops entries with lastProcessed <= newScanTime - 1.
       val clock = new ManualClock()
       val provider = new FsHistoryProvider(conf, clock)
 
