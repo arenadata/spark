@@ -102,9 +102,28 @@ class StateStoreInstanceMetricSuite extends StreamTest with AlsoTestWithRocksDBF
               ProcessAllAvailable(),
               CheckNewAnswer("0", "1", "2"),
               Execute { q =>
-                // Make sure only smallest K active metrics are published
+                val coordinator =
+                  q.sparkSession.sessionState.streamingQueryManager.stateStoreCoordinator
+                val partitions = q.sparkSession.conf.get(SQLConf.SHUFFLE_PARTITIONS)
                 eventually(timeout(10.seconds)) {
-                  val instanceMetrics = q.lastProgress
+                  (0 until partitions).foreach { partition =>
+                    val storeId = StateStoreId(q.lastExecution.checkpointLocation, 0, partition)
+                    val providerId = StateStoreProviderId(storeId, q.runId)
+                    assert(coordinator.getLatestSnapshotVersionForTesting(providerId).exists(_ > 0))
+                  }
+                }
+              },
+              // A completed batch keeps the metrics it collected before snapshot maintenance.
+              // Process a duplicate to sample every partition again without emitting new rows.
+              AddData(inputData, "2"),
+              ProcessAllAvailable(),
+              CheckNewAnswer(),
+              Execute { q =>
+                eventually(timeout(10.seconds)) {
+                  val progress = q.recentProgress.find { p =>
+                    p.batchId == q.lastExecution.currentBatchId && p.numInputRows > 0
+                  }.get
+                  val instanceMetrics = progress
                     .stateOperators(0)
                     .customMetrics
                     .asScala
