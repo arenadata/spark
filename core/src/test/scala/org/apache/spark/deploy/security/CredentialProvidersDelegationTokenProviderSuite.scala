@@ -43,14 +43,15 @@ import org.apache.spark.deploy.SparkHadoopUtil
 import org.apache.spark.internal.config._
 import org.apache.spark.util.Utils
 
-private class TokenIssuingCredentialProvider(uri: URI, conf: Configuration)
+private class TokenIssuingCredentialProvider(uri: URI, conf: Configuration, service: String)
   extends CredentialProvider with DelegationTokenIssuer {
 
-  override def getCanonicalServiceName(): String = uri.toString
+  override def getCanonicalServiceName(): String = service
 
   override def getDelegationToken(renewer: String): Token[_ <: TokenIdentifier] = {
     val user = UserGroupInformation.getCurrentUser()
     TokenIssuingCredentialProvider.callers.add(user)
+    TokenIssuingCredentialProvider.requested.add(uri.toString)
     TokenIssuingCredentialProvider.confs.add(conf)
     uri.getAuthority match {
       case "unreachable" => throw new IOException(s"Connection refused: $uri")
@@ -79,23 +80,32 @@ private class TokenIssuingCredentialProvider(uri: URI, conf: Configuration)
 private object TokenIssuingCredentialProvider {
   val KIND = new Text("SPARK_TEST_CREDENTIAL_PROVIDER_TOKEN")
   val ISSUE_DATE = 1000000L
-  val RENEW_INTERVAL = 3600000L
+  val RENEW_INTERVAL = 86400000L
   val callers = new ConcurrentLinkedQueue[UserGroupInformation]()
+  val requested = new ConcurrentLinkedQueue[String]()
   val confs = new ConcurrentLinkedQueue[Configuration]()
   val renewed = new ConcurrentLinkedQueue[String]()
   val cancelled = new ConcurrentLinkedQueue[String]()
+  var renewalRefusedFor: String = null
 
   def reset(): Unit = {
     callers.clear()
+    requested.clear()
     confs.clear()
     renewed.clear()
     cancelled.clear()
+    renewalRefusedFor = null
   }
 }
 
 private class TokenIssuingCredentialProviderFactory extends CredentialProviderFactory {
   override def createProvider(uri: URI, conf: Configuration): CredentialProvider = {
-    if (uri.getScheme == "dtissuer") new TokenIssuingCredentialProvider(uri, conf) else null
+    uri.getScheme match {
+      case "dtissuer" => new TokenIssuingCredentialProvider(uri, conf, uri.toString)
+      case "dtstore" =>
+        new TokenIssuingCredentialProvider(uri, conf, s"${uri.getScheme}://${uri.getRawAuthority}")
+      case _ => null
+    }
   }
 }
 
@@ -114,6 +124,9 @@ private class TestDelegationTokenRenewer extends TokenRenewer {
 
   override def renew(token: Token[_], conf: Configuration): Long = {
     TokenIssuingCredentialProvider.renewed.add(token.getService.toString)
+    if (token.getService.toString == TokenIssuingCredentialProvider.renewalRefusedFor) {
+      throw new IOException(s"Renewal refused for $token")
+    }
     TokenIssuingCredentialProvider.ISSUE_DATE + TokenIssuingCredentialProvider.RENEW_INTERVAL
   }
 
@@ -214,22 +227,32 @@ class CredentialProvidersDelegationTokenProviderSuite extends SparkFunSuite {
     assert(creds.numberOfTokens() === 1)
   }
 
-  test("ask each credential store once, without retries") {
+  test("obtain a token from every token service of a credential store") {
+    val creds = obtain(hadoopConf("dtissuer://vault-a/a,dtissuer://vault-a/b"), yarnConf())
+    assert(renewerOf(creds, "dtissuer://vault-a/a") === rmPrincipal)
+    assert(renewerOf(creds, "dtissuer://vault-a/b") === rmPrincipal)
+    assert(creds.numberOfTokens() === 2)
+  }
+
+  test("ask each token service once, without retries") {
     val creds = obtain(
-      hadoopConf("dtissuer://unreachable/a,dtissuer://unreachable/b,dtissuer://vault-a/a," +
-        "dtissuer://vault-a/b"),
+      hadoopConf("dtstore://unreachable/a,dtstore://unreachable/b,dtstore://vault-a/a," +
+        "dtstore://vault-a/b"),
       yarnConf())
     assert(TokenIssuingCredentialProvider.callers.size() === 2)
-    assert(renewerOf(creds, "dtissuer://vault-a/a") === rmPrincipal)
+    assert(renewerOf(creds, "dtstore://vault-a") === rmPrincipal)
     assert(creds.numberOfTokens() === 1)
     TokenIssuingCredentialProvider.confs.asScala.foreach { conf =>
       assert(conf.get("hadoop.security.credential.vault.retry.count") === "0")
     }
   }
 
-  test("a missing Hadoop API does not fail the token manager") {
-    val creds = obtain(hadoopConf("dtissuer://linkage/"), yarnConf())
-    assert(creds.numberOfTokens() === 0)
+  test("a credential provider with a missing Hadoop API does not prevent tokens of the others") {
+    val creds = obtain(
+      hadoopConf("dtissuer://vault-a/,dtissuer://linkage/,dtissuer://vault-b/"), yarnConf())
+    assert(renewerOf(creds, "dtissuer://vault-a/") === rmPrincipal)
+    assert(renewerOf(creds, "dtissuer://vault-b/") === rmPrincipal)
+    assert(creds.numberOfTokens() === 2)
   }
 
   test("report when to obtain new tokens if Spark renews them with a keytab") {
@@ -248,6 +271,37 @@ class CredentialProvidersDelegationTokenProviderSuite extends SparkFunSuite {
     assert(provider.obtainDelegationTokens(conf, sparkConf, new Credentials()) ===
       Some(expected))
     assert(TokenIssuingCredentialProvider.callers.size() === 3)
+  }
+
+  test("learn the renewal interval from the credential providers that issued tokens only") {
+    val creds = new Credentials()
+    val nextRenewal = new CredentialProvidersDelegationTokenProvider().obtainDelegationTokens(
+      hadoopConf("dtissuer://unreachable/,dtissuer://vault-a/"),
+      yarnConf().set(PRINCIPAL, "spark@EXAMPLE.COM"), creds)
+    assert(nextRenewal === Some(TokenIssuingCredentialProvider.ISSUE_DATE +
+      TokenIssuingCredentialProvider.RENEW_INTERVAL))
+    assert(TokenIssuingCredentialProvider.requested.asScala.toSeq ===
+      Seq("dtissuer://unreachable/", "dtissuer://vault-a/", "dtissuer://vault-a/"))
+    assert(renewerOf(creds, "dtissuer://vault-a/") === rmPrincipal)
+  }
+
+  test("obtain new tokens after a fixed interval until the renewal interval is known") {
+    val provider = new CredentialProvidersDelegationTokenProvider()
+    val conf = hadoopConf("dtissuer://vault-a/")
+    val sparkConf = yarnConf().set(PRINCIPAL, "spark@EXAMPLE.COM")
+    val issueDate = TokenIssuingCredentialProvider.ISSUE_DATE
+
+    TokenIssuingCredentialProvider.renewalRefusedFor = "dtissuer://vault-a/"
+    try {
+      assert(provider.obtainDelegationTokens(conf, sparkConf, new Credentials()) ===
+        Some(issueDate + CredentialProvidersDelegationTokenProvider.UNKNOWN_RENEWAL_INTERVAL))
+      assert(TokenIssuingCredentialProvider.cancelled.asScala.toSeq === Seq("dtissuer://vault-a/"))
+    } finally {
+      TokenIssuingCredentialProvider.renewalRefusedFor = null
+    }
+
+    assert(provider.obtainDelegationTokens(conf, sparkConf, new Credentials()) ===
+      Some(issueDate + TokenIssuingCredentialProvider.RENEW_INTERVAL))
   }
 
   test("a proxy user obtains tokens as itself through the Kerberos login of its real user") {

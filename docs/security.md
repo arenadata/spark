@@ -1003,14 +1003,17 @@ Tokens will also be obtained from the Hadoop credential providers listed in
 `hadoop.security.credential.provider.path` that issue delegation tokens, such as the Vault/OpenBao
 credential provider with Kerberos or delegation token authentication, so that executors can read
 credentials from them with no Kerberos credentials of their own. Keystore providers (`jceks`,
-`localjceks`, `bcfks`, `localbcfks` and `user`) issue none and are skipped. Spark asks each
-credential store for a token once, without retries, so a store that does not answer delays the
-application by at most the provider's connection and read timeouts. The tokens are requested as
+`localjceks`, `bcfks`, `localbcfks` and `user`) issue none and are skipped. Spark asks each token
+service once, without retries, whichever provider paths lead to it, so a credential store that
+does not answer delays the application by at most the provider's connection and read timeouts
+and does not prevent the tokens of the other stores. The tokens are requested as
 the user the application runs as, including a proxy user (`--proxy-user`); a provider that issues
 tokens to proxy users authenticates such a request with the Kerberos login of the real user. Spark
 does not obtain new tokens for a proxy user while the application runs, so these last as long as
 the Resource Manager keeps renewing them, at most the maximum token lifetime of the credential
-store.
+store. Spark obtains new tokens periodically for an application that runs with a keytab: it learns
+when by renewing a token of each credential store and cancelling it right away; until it can, it
+obtains new tokens every hour.
 
 On YARN the tokens name the Resource Manager as renewer, and the Resource Manager renews them when
 the application is submitted: when it cannot reach the credential store or is not accepted as
