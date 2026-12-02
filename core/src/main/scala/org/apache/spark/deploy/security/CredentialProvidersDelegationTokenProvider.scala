@@ -19,6 +19,7 @@ package org.apache.spark.deploy.security
 
 import java.net.URI
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 import scala.collection.JavaConverters._
 import scala.collection.mutable
@@ -28,7 +29,7 @@ import scala.util.control.NonFatal
 import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.security.{Credentials, UserGroupInformation}
 import org.apache.hadoop.security.alias.CredentialProviderFactory
-import org.apache.hadoop.security.token.Token
+import org.apache.hadoop.security.token.{DelegationTokenIssuer, Token}
 import org.apache.hadoop.security.token.delegation.AbstractDelegationTokenIdentifier
 
 import org.apache.spark.SparkConf
@@ -37,87 +38,102 @@ import org.apache.spark.internal.config._
 import org.apache.spark.security.HadoopDelegationTokenProvider
 import org.apache.spark.util.Utils
 
+private case class IssuedTokens(path: String, tokens: Seq[Token[_]])
+
 private[deploy] class CredentialProvidersDelegationTokenProvider
     extends HadoopDelegationTokenProvider with Logging {
 
   import CredentialProvidersDelegationTokenProvider._
 
-  private var tokenRenewalInterval: Option[Long] = null
+  private var tokenRenewalInterval: Option[Long] = None
 
   override val serviceName: String = "credentialproviders"
 
   override def delegationTokensRequired(
       sparkConf: SparkConf,
       hadoopConf: Configuration): Boolean = {
-    UserGroupInformation.isSecurityEnabled && providerPaths(hadoopConf).nonEmpty
+    UserGroupInformation.isSecurityEnabled && credentialProviderPaths(hadoopConf).nonEmpty
   }
 
   override def obtainDelegationTokens(
       hadoopConf: Configuration,
       sparkConf: SparkConf,
       creds: Credentials): Option[Long] = {
-    try {
-      val paths = providerPaths(hadoopConf)
-      val excludedHosts = sparkConf.get(YARN_KERBEROS_CREDENTIAL_PROVIDER_RENEWAL_EXCLUDE)
-        .flatMap(entryHost)
-        .toSet
-      val unmatched = excludedHosts -- paths.flatMap(providerHost)
-      if (unmatched.nonEmpty) {
-        logWarning(s"${YARN_KERBEROS_CREDENTIAL_PROVIDER_RENEWAL_EXCLUDE.key} names hosts " +
-          s"${unmatched.mkString(", ")} of no credential provider in " +
-          s"${CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH}.")
-      }
-      val (excluded, renewable) =
-        paths.partition(path => providerHost(path).exists(excludedHosts.contains))
-      val obtained = new Credentials()
-      issueTokens(hadoopConf, excluded, "", obtained)
-      if (renewable.nonEmpty) {
-        HadoopFSDelegationTokenProvider.tokenRenewer(sparkConf, hadoopConf) match {
-          case Some(renewer) => issueTokens(hadoopConf, renewable, renewer, obtained)
-          case None =>
-            logWarning("Not obtaining delegation tokens from credential providers " +
-              s"${renewable.mkString(", ")}: there is no YARN Resource Manager principal to use " +
-              "as renewer.")
-        }
-      }
-      obtained.getAllTokens.asScala.foreach { token =>
-        logInfo(s"Got delegation token for ${token.getService}: $token")
-      }
-      creds.addAll(obtained)
-      nextRenewalDate(hadoopConf, sparkConf, paths, obtained)
-    } catch {
-      case e @ (NonFatal(_) | _: LinkageError) =>
-        logWarning(Utils.createFailedToGetTokenMessage(serviceName, e))
-        None
+    val paths = providerPaths(hadoopConf)
+    val excludedHosts = sparkConf.get(YARN_KERBEROS_CREDENTIAL_PROVIDER_RENEWAL_EXCLUDE)
+      .flatMap(entryHost)
+      .toSet
+    val unmatched = excludedHosts -- paths.flatMap(providerHost)
+    if (unmatched.nonEmpty) {
+      logWarning(s"${YARN_KERBEROS_CREDENTIAL_PROVIDER_RENEWAL_EXCLUDE.key} names hosts " +
+        s"${unmatched.mkString(", ")} of no credential provider in " +
+        s"${CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH}.")
     }
+    val (excluded, renewable) =
+      paths.partition(path => providerHost(path).exists(excludedHosts.contains))
+    var issued = issueTokens(hadoopConf, excluded, "", creds)
+    if (renewable.nonEmpty) {
+      HadoopFSDelegationTokenProvider.tokenRenewer(sparkConf, hadoopConf) match {
+        case Some(renewer) => issued ++= issueTokens(hadoopConf, renewable, renewer, creds)
+        case None =>
+          logWarning("Not obtaining delegation tokens from credential providers " +
+            s"${renewable.mkString(", ")}: there is no YARN Resource Manager principal to use " +
+            "as renewer.")
+      }
+    }
+    val tokens = issued.flatMap(_.tokens)
+    tokens.foreach { token =>
+      logInfo(s"Got delegation token for ${token.getService}: $token")
+    }
+    nextRenewalDate(hadoopConf, sparkConf, issued, tokens)
   }
 
   private def issueTokens(
       hadoopConf: Configuration,
       paths: Seq[String],
       renewer: String,
-      creds: Credentials): Unit = {
-    if (paths.nonEmpty) {
-      val conf = new Configuration(hadoopConf)
-      conf.set(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH, paths.mkString(","))
-      conf.setInt(VAULT_RETRY_COUNT, 0)
-      CredentialProviderFactory.addDelegationTokens(conf, renewer, creds)
+      creds: Credentials): Seq[IssuedTokens] = {
+    paths.flatMap { path =>
+      val obtained = new Credentials()
+      try {
+        CredentialProviderFactory.addDelegationTokens(providerConf(hadoopConf, path), renewer,
+          obtained)
+      } catch {
+        case e @ (NonFatal(_) | _: LinkageError) =>
+          logWarning(s"Cannot obtain delegation tokens from credential provider $path.", e)
+      }
+      creds.addAll(obtained)
+      val tokens = obtained.getAllTokens.asScala.toSeq
+      if (tokens.isEmpty) Nil else Seq(IssuedTokens(path, tokens))
     }
+  }
+
+  private def providerConf(hadoopConf: Configuration, path: String): Configuration = {
+    val conf = new Configuration(hadoopConf)
+    conf.set(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH, path)
+    conf.setInt(VAULT_RETRY_COUNT, 0)
+    conf
   }
 
   private def nextRenewalDate(
       hadoopConf: Configuration,
       sparkConf: SparkConf,
-      paths: Seq[String],
-      obtained: Credentials): Option[Long] = {
-    val issueDates = obtained.getAllTokens.asScala.flatMap(issueDate)
+      issued: Seq[IssuedTokens],
+      tokens: Seq[Token[_]]): Option[Long] = {
+    val issueDates = tokens.flatMap(issueDate)
     if (issueDates.isEmpty || !renewsTokens(sparkConf)) {
       None
     } else {
-      if (tokenRenewalInterval == null) {
-        tokenRenewalInterval = renewalInterval(hadoopConf, paths)
+      if (tokenRenewalInterval.isEmpty) {
+        tokenRenewalInterval = renewalInterval(hadoopConf, issued.map(_.path))
       }
-      tokenRenewalInterval.map(issueDates.min + _)
+      val interval = tokenRenewalInterval.getOrElse {
+        logWarning("Cannot learn the renewal interval of the tokens of " +
+          s"${issued.map(_.path).mkString(", ")}: obtaining new tokens every " +
+          s"${Utils.msDurationToString(UNKNOWN_RENEWAL_INTERVAL)}.")
+        UNKNOWN_RENEWAL_INTERVAL
+      }
+      Some(issueDates.min + interval)
     }
   }
 
@@ -148,16 +164,27 @@ private[deploy] class CredentialProvidersDelegationTokenProvider
     }
   }
 
-  private def providerPaths(hadoopConf: Configuration): Seq[String] = {
-    val servers = mutable.HashSet[String]()
+  private def credentialProviderPaths(hadoopConf: Configuration): List[String] = {
     hadoopConf.getTrimmedStringCollection(CredentialProviderFactory.CREDENTIAL_PROVIDER_PATH)
       .asScala.toList
       .filterNot(path => uri(path).flatMap(u => Option(u.getScheme)).exists(KEYSTORE_SCHEMES))
-      .filter(path => servers.add(server(path)))
   }
 
-  private def server(path: String): String = {
-    uri(path).map(u => s"${u.getScheme}://${u.getRawAuthority}").getOrElse(path)
+  private def providerPaths(hadoopConf: Configuration): Seq[String] = {
+    val services = mutable.HashSet[String]()
+    credentialProviderPaths(hadoopConf)
+      .filter(path => services.add(tokenService(hadoopConf, path)))
+  }
+
+  private def tokenService(hadoopConf: Configuration, path: String): String = {
+    try {
+      CredentialProviderFactory.getProviders(providerConf(hadoopConf, path)).asScala
+        .collectFirst { case issuer: DelegationTokenIssuer => issuer.getCanonicalServiceName }
+        .filter(_ != null)
+        .getOrElse(path)
+    } catch {
+      case NonFatal(_) => path
+    }
   }
 
   private def providerHost(path: String): Option[String] = {
@@ -182,6 +209,7 @@ private[deploy] class CredentialProvidersDelegationTokenProvider
 }
 
 private object CredentialProvidersDelegationTokenProvider {
+  val UNKNOWN_RENEWAL_INTERVAL = TimeUnit.HOURS.toMillis(1)
   private val KEYSTORE_SCHEMES = Set("jceks", "localjceks", "bcfks", "localbcfks", "user")
   private val VAULT_RETRY_COUNT = "hadoop.security.credential.vault.retry.count"
 }
