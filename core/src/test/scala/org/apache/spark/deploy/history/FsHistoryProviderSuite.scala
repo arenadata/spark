@@ -1564,7 +1564,7 @@ abstract class FsHistoryProviderSuite extends SparkFunSuite with Matchers with P
       // Manually delete the appstatus file to make an invalid rolling event log
       val appStatusPath = RollingEventLogFilesWriter.getAppStatusFilePath(new Path(writer.logPath),
         "app", None, true)
-      fs.delete(appStatusPath, false)
+      assert(fs.delete(appStatusPath, false))
       clock.advance(1)
       provider.checkForLogs()
       provider.cleanLogs()
