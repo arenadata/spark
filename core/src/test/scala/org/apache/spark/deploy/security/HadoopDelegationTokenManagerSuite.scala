@@ -57,6 +57,7 @@ class HadoopDelegationTokenManagerSuite extends SparkFunSuite {
     val manager = new HadoopDelegationTokenManager(new SparkConf(false), hadoopConf, null)
     assert(manager.isProviderLoaded("hadoopfs"))
     assert(manager.isProviderLoaded("hbase"))
+    assert(manager.isProviderLoaded("credentialproviders"))
     // This checks that providers are loaded independently and they have no effect on each other
     assert(ExceptionThrowingDelegationTokenProvider.constructed)
     assert(!manager.isProviderLoaded("throw"))
