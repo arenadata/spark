@@ -617,4 +617,7 @@ jobs:
         run: ./dev/lint-java
 
       - name: Spark connect jvm client mima check
+        env:
+          # Use Spark's Maven Central mirror for the sbt bootstrap as well.
+          MAVEN_MIRROR_URL: https://maven-central.storage-download.googleapis.com/maven2/
         run: ./dev/connect-jvm-client-mima-check
