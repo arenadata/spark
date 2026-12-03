@@ -872,8 +872,8 @@ to Kerberos-aware services. Such credentials can be obtained by logging in to th
 with tools like `kinit`.
 
 When talking to Hadoop-based services, Spark needs to obtain delegation tokens so that non-local
-processes can authenticate. Spark ships with support for HDFS and other Hadoop file systems, Hive
-and HBase.
+processes can authenticate. Spark ships with support for HDFS and other Hadoop file systems, Hive,
+HBase and Hadoop credential providers.
 
 When using a Hadoop filesystem (such HDFS or WebHDFS), Spark will acquire the relevant tokens
 for the service hosting the user's home directory.
@@ -883,6 +883,35 @@ configuration has Kerberos authentication turned (`hbase.security.authentication
 
 Similarly, a Hive token will be obtained if Hive is in the classpath, and the configuration includes
 URIs for remote metastore services (`hive.metastore.uris` is not empty).
+
+Tokens will also be obtained from the Hadoop credential providers listed in
+`hadoop.security.credential.provider.path` that issue delegation tokens, such as the Vault/OpenBao
+credential provider with Kerberos or delegation token authentication, so that executors can read
+credentials from them with no Kerberos credentials of their own. Keystore providers (`jceks`,
+`localjceks`, `bcfks`, `localbcfks` and `user`) issue none and are skipped. Spark asks each token
+service once, without retries, whichever provider paths lead to it, so a credential store that
+does not answer delays the application by at most the provider's connection and read timeouts
+and does not prevent the tokens of the other stores. The tokens are requested as
+the user the application runs as, including a proxy user (`--proxy-user`); a provider that issues
+tokens to proxy users authenticates such a request with the Kerberos login of the real user. Spark
+does not obtain new tokens for a proxy user while the application runs, so these last as long as
+the Resource Manager keeps renewing them, at most the maximum token lifetime of the credential
+store. Spark obtains new tokens periodically for an application that runs with a keytab: it learns
+when by renewing a token of each credential store and cancelling it right away; until it can, it
+obtains new tokens every hour.
+
+On YARN the tokens name the Resource Manager as renewer, and the Resource Manager renews them when
+the application is submitted: when it cannot reach the credential store or is not accepted as
+renewer, the application is rejected with `Failed to renew token`. Credential providers whose host
+is listed in `spark.yarn.kerberos.renewal.excludeCredentialProviders` issue tokens with no renewer
+instead, and setting `spark.security.credentials.credentialproviders.enabled` to `false` stops
+Spark from obtaining these tokens at all.
+
+With `hadoop.security.credential.vault.auth.method=kerberos`, a client-mode driver started with
+`--proxy-user` keeps the Kerberos login of the user that started it and authenticates to the
+Vault/OpenBao credential store with that login rather than with the token, so the driver does not
+read credentials as the proxy user; with `delegation` it uses the token once the SparkContext has
+started. Executors, and the driver in cluster mode, read them with the token, as the proxy user.
 
 If an application needs to interact with other secure Hadoop filesystems, their URIs need to be
 explicitly provided to Spark at launch time. This is done by listing them in the

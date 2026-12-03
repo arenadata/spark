@@ -90,21 +90,14 @@ private[deploy] class HadoopFSDelegationTokenProvider
   }
 
   private def getTokenRenewer(sparkConf: SparkConf, hadoopConf: Configuration): String = {
-    val master = sparkConf.get("spark.master", null)
-    val tokenRenewer = if (master != null && master.contains("yarn")) {
-      Master.getMasterPrincipal(hadoopConf)
-    } else {
-      UserGroupInformation.getCurrentUser().getUserName()
-    }
-    logDebug("Delegation token renewer is: " + tokenRenewer)
+    val tokenRenewer = HadoopFSDelegationTokenProvider.tokenRenewer(sparkConf, hadoopConf)
+    logDebug("Delegation token renewer is: " + tokenRenewer.orNull)
 
-    if (tokenRenewer == null || tokenRenewer.length() == 0) {
+    tokenRenewer.getOrElse {
       val errorMessage = "Can't get Master Kerberos principal for use as renewer."
       logError(errorMessage)
       throw new SparkException(errorMessage)
     }
-
-    tokenRenewer
   }
 
   private def fetchDelegationTokens(
@@ -196,5 +189,15 @@ private[deploy] object HadoopFSDelegationTokenProvider {
     }
 
     filesystemsToAccess ++ stagingFS + defaultFS
+  }
+
+  def tokenRenewer(sparkConf: SparkConf, hadoopConf: Configuration): Option[String] = {
+    val master = sparkConf.get("spark.master", null)
+    val renewer = if (master != null && master.contains("yarn")) {
+      Master.getMasterPrincipal(hadoopConf)
+    } else {
+      UserGroupInformation.getCurrentUser().getUserName()
+    }
+    Option(renewer).filter(_.nonEmpty)
   }
 }
