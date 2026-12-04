@@ -19,16 +19,18 @@ package org.apache.spark.sql.connect.service
 
 import java.net.InetSocketAddress
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.KeyManagerFactory
 
 import scala.jdk.CollectionConverters._
 
 import com.google.protobuf.Message
 import io.grpc.{BindableService, MethodDescriptor, Server, ServerMethodDefinition, ServerServiceDefinition}
 import io.grpc.MethodDescriptor.PrototypeMarshaller
-import io.grpc.netty.NettyServerBuilder
+import io.grpc.netty.{GrpcSslContexts, NettyServerBuilder}
 import io.grpc.protobuf.ProtoUtils
 import io.grpc.protobuf.services.ProtoReflectionService
 import io.grpc.stub.StreamObserver
+import io.netty.handler.ssl.SslContextBuilder
 
 import org.apache.spark.{SparkContext, SparkEnv}
 import org.apache.spark.connect.proto
@@ -391,7 +393,7 @@ object SparkConnectService extends Logging {
   /**
    * Starts the GRPC Service.
    */
-  private def startGRPCService(): Unit = {
+  private def startGRPCService(keyManagerFactory: Option[KeyManagerFactory]): Unit = {
     val debugMode = SparkEnv.get.conf.getBoolean("spark.connect.grpc.debug.enabled", false)
     val bindAddress = SparkEnv.get.conf.get(CONNECT_GRPC_BINDING_ADDRESS)
     val startPort = SparkEnv.get.conf.get(CONNECT_GRPC_BINDING_PORT)
@@ -409,6 +411,9 @@ object SparkConnectService extends Logging {
       }
       sb.maxInboundMessageSize(SparkEnv.get.conf.get(CONNECT_GRPC_MAX_INBOUND_MESSAGE_SIZE).toInt)
         .addService(sparkConnectService)
+      keyManagerFactory.foreach { factory =>
+        sb.sslContext(GrpcSslContexts.configure(SslContextBuilder.forServer(factory)).build())
+      }
 
       getAuthenticateToken.foreach { token =>
         sb.intercept(new PreSharedKeyAuthenticationInterceptor(token))
@@ -452,9 +457,26 @@ object SparkConnectService extends Logging {
       return
     }
 
+    start(sc, None)
+  }
+
+  /**
+   * Starts the service like `start`, but it accepts only TLS connections and presents the
+   * certificate of the given key manager factory. Fails if the service has already started, as it
+   * may be running without TLS.
+   */
+  def startWithTls(sc: SparkContext, keyManagerFactory: KeyManagerFactory): Unit = synchronized {
+    if (started) {
+      throw new IllegalStateException("The Spark Connect service has already started.")
+    }
+
+    start(sc, Some(keyManagerFactory))
+  }
+
+  private def start(sc: SparkContext, keyManagerFactory: Option[KeyManagerFactory]): Unit = {
     sessionManager.initializeBaseSession(() =>
       SparkSession.builder().sparkContext(sc).getOrCreate().newSession())
-    startGRPCService()
+    startGRPCService(keyManagerFactory)
     createListenerAndUI(sc)
 
     started = true
