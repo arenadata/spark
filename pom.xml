@@ -26,7 +26,7 @@
   </parent>
   <groupId>org.apache.spark</groupId>
   <artifactId>spark-parent_2.13</artifactId>
-  <version>3.5.4.6-4.5.0-1</version>
+  <version>3.5.4.6-4.5.0-2</version>
   <packaging>pom</packaging>
   <name>Spark Project Parent POM</name>
   <url>https://spark.apache.org/</url>
@@ -123,7 +123,8 @@
     <slf4j.version>2.0.7</slf4j.version>
     <log4j.version>2.20.0</log4j.version>
     <!-- make sure to update IsolatedClientLoader whenever this version is changed -->
-    <hadoop.version>3.4.3.3-4.5.0-1</hadoop.version>
+    <hadoop.version>3.4.3.3-4.5.0-2</hadoop.version>
+    <hive43.version>4.3.0.3-4.5.0-2</hive43.version>
     <!-- SPARK-41247: When updating `protobuf.version`, also need to update `protoVersion` in `SparkBuild.scala` -->
     <protobuf.version>3.25.9</protobuf.version>
     <protoc-jar-maven-plugin.version>3.11.4</protoc-jar-maven-plugin.version>
@@ -2537,7 +2538,7 @@
       <dependency>
         <groupId>org.apache.hive</groupId>
         <artifactId>hive-service-rpc</artifactId>
-        <version>4.3.0.3-4.5.0-1</version>
+        <version>${hive43.version}</version>
         <exclusions>
           <exclusion>
             <groupId>*</groupId>
