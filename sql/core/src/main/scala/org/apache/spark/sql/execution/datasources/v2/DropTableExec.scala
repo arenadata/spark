@@ -22,7 +22,6 @@ import org.apache.spark.sql.catalyst.expressions.Attribute
 import org.apache.spark.sql.catalyst.util.quoteIfNeeded
 import org.apache.spark.sql.connector.catalog.{Identifier, TableCatalog, ViewCatalog}
 import org.apache.spark.sql.errors.QueryCompilationErrors
-import org.apache.spark.sql.execution.command.CommandUtils.isPurgeableExternalTable
 import org.apache.spark.util.ArrayImplicits._
 
 /**
@@ -48,7 +47,7 @@ case class DropTableExec(
   override def run(): Seq[InternalRow] = {
     if (catalog.tableExists(ident)) {
       invalidateCache()
-      if (purge || isPurgeableExternalTable(catalog.loadTable(ident))) {
+      if (purge) {
         catalog.purgeTable(ident)
       } else {
         catalog.dropTable(ident)
