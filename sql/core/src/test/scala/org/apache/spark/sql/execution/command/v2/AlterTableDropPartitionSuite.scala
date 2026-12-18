@@ -52,6 +52,17 @@ class AlterTableDropPartitionSuite
     }
   }
 
+  test("external.table.purge does not imply PURGE for single or multiple partitions") {
+    withNamespaceAndTable("ns", "tbl") { t =>
+      sql(s"""CREATE TABLE $t (id INT, data STRING) $defaultUsing PARTITIONED BY (id)
+             |TBLPROPERTIES ('external.table.purge'='true')""".stripMargin)
+      sql(s"ALTER TABLE $t ADD PARTITION (id=1)")
+      checkDropPartition(t, "", Map("id" -> 1))
+      sql(s"ALTER TABLE $t ADD PARTITION (id=1) PARTITION (id=2)")
+      checkDropPartition(t, "", Map("id" -> 1), Map("id" -> 2))
+    }
+  }
+
   test("purge partition data") {
     withNamespaceAndTable("ns", "tbl") { t =>
       sql(s"CREATE TABLE $t (id bigint, data string) $defaultUsing PARTITIONED BY (id)")
