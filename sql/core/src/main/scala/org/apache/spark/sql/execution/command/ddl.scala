@@ -46,7 +46,6 @@ import org.apache.spark.sql.connector.catalog.CatalogManager.SESSION_CATALOG_NAM
 import org.apache.spark.sql.connector.catalog.SupportsNamespaces._
 import org.apache.spark.sql.errors.QueryCompilationErrors
 import org.apache.spark.sql.errors.QueryExecutionErrors.hiveTableWithAnsiIntervalsError
-import org.apache.spark.sql.execution.command.CommandUtils.isPurgeableExternalTable
 import org.apache.spark.sql.execution.datasources.{CreateTable, DataSource, DataSourceUtils, FileFormat, HadoopFsRelation, LogicalRelation, LogicalRelationWithTable}
 import org.apache.spark.sql.execution.datasources.v2.FileDataSourceV2
 import org.apache.spark.sql.internal.{HiveSerDe, SQLConf}
@@ -263,8 +262,7 @@ case class DropTableCommand(
       }
 
       catalog.refreshTable(tableName)
-      val effectivePurge = purge || isPurgeableExternalTable(table)
-      catalog.dropTable(tableName, ifExists, effectivePurge)
+      catalog.dropTable(tableName, ifExists, purge)
     } else if (ifExists) {
       // no-op
     } else {
@@ -674,9 +672,8 @@ case class AlterTableDropPartitionCommand(
         sparkSession.sessionState.conf.resolver)
     }
 
-    val effectivePurge = purge || isPurgeableExternalTable(table)
     catalog.dropPartitions(
-      table.identifier, normalizedSpecs, ignoreIfNotExists = ifExists, purge = effectivePurge,
+      table.identifier, normalizedSpecs, ignoreIfNotExists = ifExists, purge = purge,
       retainData = retainData)
 
     sparkSession.catalog.refreshTable(table.identifier.quotedString)

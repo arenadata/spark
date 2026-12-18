@@ -17,7 +17,11 @@
 
 package org.apache.spark.sql.execution.command.v1
 
+import org.mockito.Mockito.{spy, verify, when}
+
+import org.apache.spark.sql.classic.SparkSession
 import org.apache.spark.sql.execution.command
+import org.apache.spark.sql.internal.{SharedState, SQLConf}
 
 /**
  * This base suite contains unified tests for the `DROP TABLE` command that check V1
@@ -44,5 +48,34 @@ trait DropTableSuiteBase extends command.DropTableSuiteBase {
 /**
  * The class contains tests for the `DROP TABLE` command to check V1 In-Memory table catalog.
  */
-class DropTableSuite extends DropTableSuiteBase with CommandSuiteBase
+class DropTableSuite extends DropTableSuiteBase with CommandSuiteBase {
 
+  test("external.table.purge does not imply PURGE for V1 table or partition drops") {
+    // The in-memory catalog ignores purge, so check the flag passed to the external catalog.
+    val external = spy(spark.sharedState.externalCatalog)
+    val state = spy(spark.sharedState)
+    when(state.externalCatalog).thenReturn(external)
+    val session = new SparkSession(spark.sparkContext) {
+      override lazy val sharedState: SharedState = state
+    }
+    session.conf.set(SQLConf.LEGACY_USE_V1_COMMAND.key, "true")
+    Seq(false, true).foreach { purge =>
+      val clause = if (purge) " PURGE" else ""
+      val table = s"external_purge_$purge"
+      withTempDir { dir =>
+        withTable(table) {
+          session.sql(
+            s"""CREATE TABLE $table (v INT, p INT) USING parquet PARTITIONED BY (p)
+               |LOCATION '${dir.toURI}' TBLPROPERTIES ('external.table.purge'='true')
+               |""".stripMargin)
+          session.sql(s"ALTER TABLE $table ADD PARTITION (p=1)")
+          session.sql(s"ALTER TABLE $table DROP PARTITION (p=1)$clause")
+          verify(external).dropPartitions(
+            "default", table, Seq(Map("p" -> "1")), false, purge, false)
+          session.sql(s"DROP TABLE $table$clause")
+          verify(external).dropTable("default", table, false, purge)
+        }
+      }
+    }
+  }
+}

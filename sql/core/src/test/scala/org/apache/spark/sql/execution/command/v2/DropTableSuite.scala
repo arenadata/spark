@@ -27,6 +27,14 @@ import org.apache.spark.sql.internal.SQLConf.V2_SESSION_CATALOG_IMPLEMENTATION
  * The class contains tests for the `DROP TABLE` command to check V2 table catalogs.
  */
 class DropTableSuite extends command.DropTableSuiteBase with CommandSuiteBase {
+  test("external.table.purge does not imply PURGE") {
+    withNamespaceAndTable("ns", "tbl") { t =>
+      sql(s"CREATE TABLE $t (id INT) $defaultUsing TBLPROPERTIES ('external.table.purge'='true')")
+      sql(s"DROP TABLE $t")
+      checkTables("ns")
+    }
+  }
+
   test("purge option") {
     withNamespaceAndTable("ns", "tbl") { t =>
       createTable(t)
