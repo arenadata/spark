@@ -16,7 +16,7 @@
  */
 package org.apache.spark.sql.execution
 
-import java.util.Properties
+import java.util.{Locale, Properties}
 
 import scala.collection.mutable
 
@@ -32,7 +32,7 @@ import org.apache.spark.sql.catalyst.plans.logical.{Aggregate, AppendData, Comma
 import org.apache.spark.sql.catalyst.rules.Rule
 import org.apache.spark.sql.catalyst.trees.TreeNode
 import org.apache.spark.sql.catalyst.util.CaseInsensitiveMap
-import org.apache.spark.sql.classic.{Dataset, ExpressionUtils}
+import org.apache.spark.sql.classic.{DataFrame, Dataset, ExpressionUtils}
 import org.apache.spark.sql.connector.catalog.{InMemoryRowLevelOperationTableCatalog, InMemoryTableCatalog}
 import org.apache.spark.sql.execution.datasources.LogicalRelation
 import org.apache.spark.sql.expressions.Window
@@ -481,15 +481,15 @@ class QueryExecutionDataFrameTextSuite extends QueryTest with SharedSparkSession
   }
 
   test("Scala UDFs") {
-    val anonymous = udf((s: String) => s.toUpperCase)
+    val anonymous = udf((s: String) => s.toUpperCase(Locale.ROOT))
     checkText("""spark.table("orders").selectExpr("UDF(status)")""") {
       orders.select(anonymous(col("status"))).collect()
     }
-    val named = udf((s: String) => s.toUpperCase).withName("to_upper")
+    val named = udf((s: String) => s.toUpperCase(Locale.ROOT)).withName("to_upper")
     checkText("""spark.table("orders").selectExpr("to_upper(status) AS s")""") {
       orders.select(named(col("status")).as("s")).collect()
     }
-    spark.udf.register("registered_upper", (s: String) => s.toUpperCase)
+    spark.udf.register("registered_upper", (s: String) => s.toUpperCase(Locale.ROOT))
     checkText("""spark.table("orders").filter("registered_upper(status) = 'PAID'")""") {
       orders.filter(call_udf("registered_upper", col("status")) === "PAID").collect()
     }
@@ -797,7 +797,7 @@ class QueryExecutionDataFrameTextSuite extends QueryTest with SharedSparkSession
 
   test("actions are not part of the text") {
     // A new Dataset for every action: the plan of a Dataset is optimized once.
-    def df = orders.filter("amount > 100")
+    def df: DataFrame = orders.filter("amount > 100")
     val text = """spark.table("orders").filter("amount > 100")"""
     checkText(text)(df.collect())
     checkText(text)(df.show())
