@@ -16,14 +16,14 @@
  */
 package org.apache.spark.sql.execution
 
-import java.util.Properties
+import java.util.{Locale, Properties}
 
 import scala.collection.mutable
 
 import org.apache.hadoop.fs.Path
 
 import org.apache.spark.SparkConf
-import org.apache.spark.sql.{Column, Dataset, QueryTest, SparkSessionExtensions}
+import org.apache.spark.sql.{Column, DataFrame, Dataset, QueryTest, SparkSessionExtensions}
 import org.apache.spark.sql.catalyst.{QueryPlanningTracker, TableIdentifier}
 import org.apache.spark.sql.catalyst.analysis.{MultiInstanceRelation, UnresolvedAttribute, UnresolvedFunction, UnresolvedRelation}
 import org.apache.spark.sql.catalyst.catalog.CatalogTable
@@ -483,15 +483,15 @@ class QueryExecutionDataFrameTextSuite extends QueryTest with SharedSparkSession
   }
 
   test("Scala UDFs") {
-    val anonymous = udf((s: String) => s.toUpperCase)
+    val anonymous = udf((s: String) => s.toUpperCase(Locale.ROOT))
     checkText("""spark.table("orders").selectExpr("UDF(status)")""") {
       orders.select(anonymous(col("status"))).collect()
     }
-    val named = udf((s: String) => s.toUpperCase).withName("to_upper")
+    val named = udf((s: String) => s.toUpperCase(Locale.ROOT)).withName("to_upper")
     checkText("""spark.table("orders").selectExpr("to_upper(status) AS s")""") {
       orders.select(named(col("status")).as("s")).collect()
     }
-    spark.udf.register("registered_upper", (s: String) => s.toUpperCase)
+    spark.udf.register("registered_upper", (s: String) => s.toUpperCase(Locale.ROOT))
     checkText("""spark.table("orders").filter("registered_upper(status) = 'PAID'")""") {
       orders.filter(call_udf("registered_upper", col("status")) === "PAID").collect()
     }
@@ -820,7 +820,7 @@ class QueryExecutionDataFrameTextSuite extends QueryTest with SharedSparkSession
 
   test("actions are not part of the text") {
     // A new Dataset for every action: the plan of a Dataset is optimized once.
-    def df = orders.filter("amount > 100")
+    def df: DataFrame = orders.filter("amount > 100")
     val text = """spark.table("orders").filter("amount > 100")"""
     checkText(text)(df.collect())
     checkText(text)(df.show())
