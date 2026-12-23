@@ -440,20 +440,32 @@ object SparkConnectService extends Logging {
     if (debugMode) {
       sb.addService(ProtoReflectionService.newInstance())
     }
-    server = sb.build
-    server.start()
+    // Assigned only once it is listening, so that a failed start leaves nothing to stop.
+    server = sb.build.start()
   }
 
+  private def isRunning: Boolean = server != null && !server.isShutdown
+
   // Starts the service
-  def start(sc: SparkContext): Unit = {
+  def start(sc: SparkContext): Unit = synchronized {
+    if (isRunning) {
+      logWarning("The Spark Connect service has already started.")
+      return
+    }
+
     start(sc, None)
   }
 
   /**
    * Starts the service like `start`, but it accepts only TLS connections and presents the
-   * certificate of the given key manager factory.
+   * certificate of the given key manager factory. Fails if the service has already started, as it
+   * may be running without TLS.
    */
-  def startWithTls(sc: SparkContext, keyManagerFactory: KeyManagerFactory): Unit = {
+  def startWithTls(sc: SparkContext, keyManagerFactory: KeyManagerFactory): Unit = synchronized {
+    if (isRunning) {
+      throw new IllegalStateException("The Spark Connect service has already started.")
+    }
+
     start(sc, Some(keyManagerFactory))
   }
 

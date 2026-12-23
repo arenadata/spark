@@ -17,7 +17,8 @@
 
 package org.apache.spark.sql.connect.service
 
-import java.io.FileInputStream
+import java.io.{FileInputStream, IOException}
+import java.net.ServerSocket
 import java.security.KeyStore
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -62,12 +63,15 @@ class SparkConnectServiceTlsSuite extends SparkFunSuite with LocalSparkContext {
     }
   }
 
-  test("startWithTls serves TLS clients only") {
-    sc = new SparkContext(
+  private def newSparkContext(port: Int = 0): SparkContext =
+    new SparkContext(
       new SparkConf()
         .setMaster("local[1]")
         .setAppName(getClass.getName)
-        .set(CONNECT_GRPC_BINDING_PORT.key, "0"))
+        .set(CONNECT_GRPC_BINDING_PORT.key, port.toString))
+
+  test("startWithTls serves TLS clients only") {
+    sc = newSparkContext()
     SparkConnectService.startWithTls(sc, keyManagerFactory)
     try {
       val builder = NettyChannelBuilder.forAddress("localhost", SparkConnectService.localPort)
@@ -83,6 +87,38 @@ class SparkConnectServiceTlsSuite extends SparkFunSuite with LocalSparkContext {
       assert(e.getStatus.getCode === Status.Code.UNAVAILABLE)
     } finally {
       SparkConnectService.stop()
+    }
+  }
+
+  test("a running service rejects a second start and can still be stopped") {
+    sc = newSparkContext()
+    SparkConnectService.start(sc)
+    val server = SparkConnectService.server
+    try {
+      val e = intercept[IllegalStateException] {
+        SparkConnectService.startWithTls(sc, keyManagerFactory)
+      }
+      assert(e.getMessage.contains("already started"))
+      SparkConnectService.start(sc)
+      assert(SparkConnectService.server eq server)
+      releaseSession(
+        NettyChannelBuilder.forAddress("localhost", server.getPort).usePlaintext().build())
+    } finally {
+      SparkConnectService.stop()
+    }
+    assert(server.isShutdown)
+
+    SparkConnectService.startWithTls(sc, keyManagerFactory)
+    try assert(SparkConnectService.server ne server)
+    finally SparkConnectService.stop()
+  }
+
+  test("a start that cannot bind its port does not replace the server") {
+    Utils.tryWithResource(new ServerSocket(0)) { occupied =>
+      sc = newSparkContext(occupied.getLocalPort)
+      val server = SparkConnectService.server
+      intercept[IOException](SparkConnectService.startWithTls(sc, keyManagerFactory))
+      assert(SparkConnectService.server eq server)
     }
   }
 }
