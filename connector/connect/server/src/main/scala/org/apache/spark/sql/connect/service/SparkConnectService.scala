@@ -19,6 +19,7 @@ package org.apache.spark.sql.connect.service
 
 import java.util.UUID
 import java.util.concurrent.{Callable, TimeUnit}
+import javax.net.ssl.KeyManagerFactory
 
 import scala.jdk.CollectionConverters._
 
@@ -27,10 +28,11 @@ import com.google.common.cache.{CacheBuilder, RemovalListener, RemovalNotificati
 import com.google.protobuf.Message
 import io.grpc.{BindableService, MethodDescriptor, Server, ServerMethodDefinition, ServerServiceDefinition}
 import io.grpc.MethodDescriptor.PrototypeMarshaller
-import io.grpc.netty.NettyServerBuilder
+import io.grpc.netty.{GrpcSslContexts, NettyServerBuilder}
 import io.grpc.protobuf.ProtoUtils
 import io.grpc.protobuf.services.ProtoReflectionService
 import io.grpc.stub.StreamObserver
+import io.netty.handler.ssl.SslContextBuilder
 import org.apache.commons.lang3.StringUtils
 
 import org.apache.spark.{SparkContext, SparkEnv, SparkSQLException}
@@ -285,7 +287,7 @@ object SparkConnectService extends Logging {
   // different or complex type easily.
   private type SessionCacheKey = (String, String)
 
-  private[connect] var server: Server = _
+  @volatile private[connect] var server: Server = _
 
   private[connect] var uiTab: Option[SparkConnectServerTab] = None
   private[connect] var listener: SparkConnectServerListener = _
@@ -419,13 +421,16 @@ object SparkConnectService extends Logging {
   /**
    * Starts the GRPC Service.
    */
-  private def startGRPCService(): Unit = {
+  private def startGRPCService(keyManagerFactory: Option[KeyManagerFactory]): Unit = {
     val debugMode = SparkEnv.get.conf.getBoolean("spark.connect.grpc.debug.enabled", true)
     val port = SparkEnv.get.conf.get(CONNECT_GRPC_BINDING_PORT)
     val sb = NettyServerBuilder
       .forPort(port)
       .maxInboundMessageSize(SparkEnv.get.conf.get(CONNECT_GRPC_MAX_INBOUND_MESSAGE_SIZE).toInt)
       .addService(new SparkConnectService(debugMode))
+    keyManagerFactory.foreach { factory =>
+      sb.sslContext(GrpcSslContexts.configure(SslContextBuilder.forServer(factory)).build())
+    }
 
     // Add all registered interceptors to the server builder.
     SparkConnectInterceptorRegistry.chainInterceptors(sb)
@@ -435,17 +440,41 @@ object SparkConnectService extends Logging {
     if (debugMode) {
       sb.addService(ProtoReflectionService.newInstance())
     }
-    server = sb.build
-    server.start()
+    // Assigned only once it is listening, so that a failed start leaves nothing to stop.
+    server = sb.build.start()
   }
 
+  private def isRunning: Boolean = server != null && !server.isShutdown
+
   // Starts the service
-  def start(sc: SparkContext): Unit = {
-    startGRPCService()
+  def start(sc: SparkContext): Unit = synchronized {
+    if (isRunning) {
+      logWarning("The Spark Connect service has already started.")
+      return
+    }
+
+    start(sc, None)
+  }
+
+  /**
+   * Starts the service like `start`, but it accepts only TLS connections and presents the
+   * certificate of the given key manager factory. Fails if the service has already started, as it
+   * may be running without TLS.
+   */
+  def startWithTls(sc: SparkContext, keyManagerFactory: KeyManagerFactory): Unit = synchronized {
+    if (isRunning) {
+      throw new IllegalStateException("The Spark Connect service has already started.")
+    }
+
+    start(sc, Some(keyManagerFactory))
+  }
+
+  private def start(sc: SparkContext, keyManagerFactory: Option[KeyManagerFactory]): Unit = {
+    startGRPCService(keyManagerFactory)
     createListenerAndUI(sc)
   }
 
-  def stop(timeout: Option[Long] = None, unit: Option[TimeUnit] = None): Unit = {
+  def stop(timeout: Option[Long] = None, unit: Option[TimeUnit] = None): Unit = synchronized {
     if (server != null) {
       if (timeout.isDefined && unit.isDefined) {
         server.shutdown()
