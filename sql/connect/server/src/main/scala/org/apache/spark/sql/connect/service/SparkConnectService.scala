@@ -30,7 +30,7 @@ import io.grpc.netty.{GrpcSslContexts, NettyServerBuilder}
 import io.grpc.protobuf.ProtoUtils
 import io.grpc.protobuf.services.ProtoReflectionService
 import io.grpc.stub.StreamObserver
-import io.netty.handler.ssl.SslContextBuilder
+import io.netty.handler.ssl.{SslContext, SslContextBuilder}
 
 import org.apache.spark.{SparkContext, SparkEnv}
 import org.apache.spark.connect.proto
@@ -393,7 +393,7 @@ object SparkConnectService extends Logging {
   /**
    * Starts the GRPC Service.
    */
-  private def startGRPCService(keyManagerFactory: Option[KeyManagerFactory]): Unit = {
+  private def startGRPCService(sslContext: Option[SslContext]): Unit = {
     val debugMode = SparkEnv.get.conf.getBoolean("spark.connect.grpc.debug.enabled", false)
     val bindAddress = SparkEnv.get.conf.get(CONNECT_GRPC_BINDING_ADDRESS)
     val startPort = SparkEnv.get.conf.get(CONNECT_GRPC_BINDING_PORT)
@@ -411,9 +411,7 @@ object SparkConnectService extends Logging {
       }
       sb.maxInboundMessageSize(SparkEnv.get.conf.get(CONNECT_GRPC_MAX_INBOUND_MESSAGE_SIZE).toInt)
         .addService(sparkConnectService)
-      keyManagerFactory.foreach { factory =>
-        sb.sslContext(GrpcSslContexts.configure(SslContextBuilder.forServer(factory)).build())
-      }
+      sslContext.foreach(context => sb.sslContext(context))
 
       getAuthenticateToken.foreach { token =>
         sb.intercept(new PreSharedKeyAuthenticationInterceptor(token))
@@ -474,9 +472,13 @@ object SparkConnectService extends Logging {
   }
 
   private def start(sc: SparkContext, keyManagerFactory: Option[KeyManagerFactory]): Unit = {
+    // Built first, so that an unusable key manager factory fails before any other setup.
+    val sslContext = keyManagerFactory.map { factory =>
+      GrpcSslContexts.configure(SslContextBuilder.forServer(factory)).build()
+    }
     sessionManager.initializeBaseSession(() =>
       SparkSession.builder().sparkContext(sc).getOrCreate().newSession())
-    startGRPCService(keyManagerFactory)
+    startGRPCService(sslContext)
     createListenerAndUI(sc)
 
     started = true

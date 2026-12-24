@@ -21,11 +21,10 @@ import java.io.FileInputStream
 import java.security.KeyStore
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.{KeyManagerFactory, TrustManagerFactory}
 
 import io.grpc.{ManagedChannel, Status, StatusRuntimeException}
 import io.grpc.netty.{GrpcSslContexts, NettyChannelBuilder}
-import io.netty.handler.ssl.util.InsecureTrustManagerFactory
 
 import org.apache.spark.{LocalSparkContext, SparkConf, SparkContext, SparkFunSuite}
 import org.apache.spark.connect.proto
@@ -34,13 +33,25 @@ import org.apache.spark.util.Utils
 
 class SparkConnectServiceTlsSuite extends SparkFunSuite with LocalSparkContext {
 
-  private def keyManagerFactory: KeyManagerFactory = {
-    val password = "password".toCharArray
+  private val password = "password".toCharArray
+
+  private lazy val keyStore: KeyStore = {
     val keyStore = KeyStore.getInstance("JKS")
     val file = copyAndGetResourceFile("keystore", ".jks")
     Utils.tryWithResource(new FileInputStream(file))(keyStore.load(_, password))
+    keyStore
+  }
+
+  private def keyManagerFactory: KeyManagerFactory = {
     val factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm)
     factory.init(keyStore, password)
+    factory
+  }
+
+  // Trusts only the certificate of the test key store.
+  private def trustManagerFactory: TrustManagerFactory = {
+    val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm)
+    factory.init(keyStore)
     factory
   }
 
@@ -70,12 +81,15 @@ class SparkConnectServiceTlsSuite extends SparkFunSuite with LocalSparkContext {
         .set(CONNECT_GRPC_BINDING_PORT.key, "0"))
     SparkConnectService.startWithTls(sc, keyManagerFactory)
     try {
-      val builder = NettyChannelBuilder.forAddress("localhost", SparkConnectService.localPort)
-      val trustAll = GrpcSslContexts
+      // The certificate is issued for the name "Unknown".
+      val builder = NettyChannelBuilder
+        .forAddress("localhost", SparkConnectService.localPort)
+        .overrideAuthority("Unknown")
+      val clientContext = GrpcSslContexts
         .forClient()
-        .trustManager(InsecureTrustManagerFactory.INSTANCE)
+        .trustManager(trustManagerFactory)
         .build()
-      releaseSession(builder.sslContext(trustAll).build())
+      releaseSession(builder.sslContext(clientContext).build())
 
       val e = intercept[StatusRuntimeException] {
         releaseSession(builder.usePlaintext().build())
