@@ -287,7 +287,7 @@ object SparkConnectService extends Logging {
   // different or complex type easily.
   private type SessionCacheKey = (String, String)
 
-  private[connect] var server: Server = _
+  @volatile private[connect] var server: Server = _
 
   private[connect] var uiTab: Option[SparkConnectServerTab] = None
   private[connect] var listener: SparkConnectServerListener = _
@@ -474,7 +474,7 @@ object SparkConnectService extends Logging {
     createListenerAndUI(sc)
   }
 
-  def stop(timeout: Option[Long] = None, unit: Option[TimeUnit] = None): Unit = {
+  def stop(timeout: Option[Long] = None, unit: Option[TimeUnit] = None): Unit = synchronized {
     if (server != null) {
       if (timeout.isDefined && unit.isDefined) {
         server.shutdown()
