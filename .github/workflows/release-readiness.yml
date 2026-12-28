@@ -1,0 +1,63 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+name: Release readiness
+run-name: ${{ inputs.mode == 'inspect' && 'line' || inputs.mode == 'dependencies' && 'dependencies' || inputs.mode == 'history' && 'history' || 'publication' }} / ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { type: choice, options: [check, inspect, dependencies, history], default: check, required: false }
+      request_id: { type: string, required: true }
+      generation: { type: string, required: true }
+      product_version: { type: string, required: true }
+      expected_checker_sha: { type: string, required: true }
+      target_tag: { type: string, required: false, default: '' }        # mode=check
+      target_sha: { type: string, required: false, default: '' }        # mode=check
+      target_version: { type: string, required: false, default: '' }    # mode=check
+      line_version: { type: string, required: false, default: '' }      # mode=inspect, mode=dependencies, mode=history
+      expected_head_sha: { type: string, required: false, default: '' } # mode=inspect, mode=dependencies, mode=history
+      compare_refs: { type: string, required: false, default: '' }      # mode=history: `<branch>@<sha>` per line
+
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: ${{ inputs.mode == 'inspect' && 'line' || inputs.mode == 'dependencies' && 'dependencies' || inputs.mode == 'history' && 'history' || 'publication' }}-${{ inputs.request_id }}
+  cancel-in-progress: false
+
+jobs:
+  publication:
+    uses: arenadata/adrm-checks/.github/workflows/publication-readiness.yml@2342bc825d74fa179f9f0e894d838d57258e8dd6
+    with:
+      mode: ${{ inputs.mode }}
+      request_id: ${{ inputs.request_id }}
+      generation: ${{ inputs.generation }}
+      product_version: ${{ inputs.product_version }}
+      expected_checker_sha: ${{ inputs.expected_checker_sha }}
+      target_tag: ${{ inputs.target_tag }}
+      target_sha: ${{ inputs.target_sha }}
+      target_version: ${{ inputs.target_version }}
+      line_version: ${{ inputs.line_version }}
+      expected_head_sha: ${{ inputs.expected_head_sha }}
+      compare_refs: ${{ inputs.compare_refs }}
+      build_tool: maven
+      build_command: ./build/mvn
+      java_version: '17'
+      java_distribution: temurin
+      maven_server_ids: ''
+      build_args: |
+        -DskipTests -DdeployAtEnd=true -Dmaven.javadoc.skip=true -Dmaven.scaladoc.skip=true -Pscala-2.13 -Phadoop-3 -Phive -Phive-thriftserver -Pyarn -Pkubernetes -Pconnect -Pvolcano -Phadoop-cloud
