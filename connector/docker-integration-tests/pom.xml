@@ -22,7 +22,7 @@
   <parent>
     <groupId>org.apache.spark</groupId>
     <artifactId>spark-parent_2.13</artifactId>
-    <version>4.2.0.3-4.5.0-2</version>
+    <version>4.2.0.4-4.6.0-0-SNAPSHOT</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
 
@@ -33,7 +33,7 @@
   <properties>
     <sbt.project.name>docker-integration-tests</sbt.project.name>
     <!-- The HBase client that hive-hbase-handler ${hive.version} is built against -->
-    <hbase.version>2.6.5.3-4.5.0-1</hbase.version>
+    <hbase.version>2.6.5.4-4.6.0-0-SNAPSHOT</hbase.version>
   </properties>
 
   <dependencies>
