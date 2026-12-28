@@ -26,7 +26,7 @@
   </parent>
   <groupId>org.apache.spark</groupId>
   <artifactId>spark-parent_2.13</artifactId>
-  <version>4.2.0.3-4.5.0-2</version>
+  <version>4.2.0.4-4.6.0-0-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>Spark Project Parent POM</name>
   <url>https://spark.apache.org/</url>
@@ -129,17 +129,17 @@
     <slf4j.version>2.0.17</slf4j.version>
     <log4j.version>2.25.4</log4j.version>
     <!-- make sure to update IsolatedClientLoader whenever this version is changed -->
-    <hadoop.version>3.4.3.3-4.5.0-2</hadoop.version>
-    <hive43.version>4.3.0.3-4.5.0-2</hive43.version>
+    <hadoop.version>3.4.3.4-4.6.0-0-SNAPSHOT</hadoop.version>
+    <hive43.version>4.3.0.4-4.6.0-0-SNAPSHOT</hive43.version>
     <!-- SPARK-41247: When updating `protobuf.version`, also need to update `protoVersion` in `SparkBuild.scala` -->
     <protobuf.version>4.33.5</protobuf.version>
     <protoc-jar-maven-plugin.version>3.11.4</protoc-jar-maven-plugin.version>
-    <zookeeper.version>3.9.5.3-4.5.0-2</zookeeper.version>
-    <curator.version>5.9.0.3-4.5.0-2</curator.version>
+    <zookeeper.version>3.9.5.4-4.6.0-0-SNAPSHOT</zookeeper.version>
+    <curator.version>5.9.0.4-4.6.0-0-SNAPSHOT</curator.version>
     <hive.group>org.apache.hive</hive.group>
     <hive.classifier>core</hive.classifier>
     <!-- Version used in Maven Hive dependency -->
-    <hive.version>2.3.10.4-4.5.0-1</hive.version>
+    <hive.version>2.3.10.5-4.6.0-0-SNAPSHOT</hive.version>
     <!-- note that this should be compatible with Kafka brokers version 0.10 and up -->
     <kafka.version>3.9.2</kafka.version>
     <!-- After 10.17.1.0, the minimum required version is JDK19 -->
@@ -150,11 +150,11 @@
       DOUBLE to IEEE_754_TOTAL_ORDER, which readers older than 1.18 ignore, so they lose row
       group and page pruning on those columns.
       parquet-jackson 1.17.1 shades jackson 2.21.3, which is vulnerable to GHSA-j3rv-43j4-c7qm
-      and GHSA-r7wm-3cxj-wff9 (both fixed in 2.21.4). The 1.18.1 artifact shades 2.22.2, uses
+      and GHSA-r7wm-3cxj-wff9 (both fixed in 2.21.4). The 1.18.2 artifact shades 2.22.4, uses
       the same shaded/parquet/com/fasterxml/jackson relocation prefix, and parquet 1.17.1 only
       references 7 classes of it, so it is a drop-in replacement.
     -->
-    <parquet.jackson.version>1.18.1</parquet.jackson.version>
+    <parquet.jackson.version>1.18.2</parquet.jackson.version>
     <orc.version>2.3.0</orc.version>
     <orc.classifier>shaded-protobuf</orc.classifier>
     <jetty.version>12.1.10</jetty.version>
@@ -196,8 +196,8 @@
     <commons.httpclient.version>4.5.14</commons.httpclient.version>
     <commons.httpcore.version>4.4.16</commons.httpcore.version>
     <!--  org.apache.httpcomponents.client5/httpclient5, used by libthrift and hive-jdbc -->
-    <httpclient5.version>5.5</httpclient5.version>
-    <httpcore5.version>5.3.4</httpcore5.version>
+    <httpclient5.version>5.6.4</httpclient5.version>
+    <httpcore5.version>5.4.4</httpcore5.version>
     <commons.math3.version>3.6.1</commons.math3.version>
     <commons.collections4.version>4.5.0</commons.collections4.version>
     <scala.version>2.13.18</scala.version>
@@ -211,9 +211,9 @@
     <scalafmt.validateOnly>true</scalafmt.validateOnly>
     <scalafmt.changedOnly>true</scalafmt.changedOnly>
     <!-- Should be consistent with SparkBuild.scala and docs -->
-    <fasterxml.jackson.version>2.21.4</fasterxml.jackson.version>
+    <fasterxml.jackson.version>2.21.10</fasterxml.jackson.version>
     <ws.xmlschema.version>2.3.1</ws.xmlschema.version>
-    <snappy.version>1.1.10.8</snappy.version>
+    <snappy.version>1.1.10.12</snappy.version>
     <netlib.ludovic.dev.version>3.2.0</netlib.ludovic.dev.version>
     <commons-codec.version>1.22.0</commons-codec.version>
     <commons-compress.version>1.28.0</commons-compress.version>
@@ -225,7 +225,7 @@
     <!-- org.apache.commons/commons-pool2/-->
     <commons-pool2.version>2.13.1</commons-pool2.version>
     <datanucleus-core.version>4.1.17</datanucleus-core.version>
-    <guava.version>33.6.0-jre</guava.version>
+    <guava.version>33.7.2-jre</guava.version>
     <guava.failureaccess.version>1.0.3</guava.failureaccess.version>
     <gson.version>2.13.2</gson.version>
     <janino.version>3.1.9</janino.version>
@@ -241,14 +241,14 @@
     <maven-antrun.version>3.1.0</maven-antrun.version>
     <commons-crypto.version>1.1.0</commons-crypto.version>
     <commons-cli.version>1.11.0</commons-cli.version>
-    <bouncycastle.version>1.84</bouncycastle.version>
+    <bouncycastle.version>1.86</bouncycastle.version>
     <tink.version>1.20.0</tink.version>
     <!--
       TODO: Once upgrade datasketches to a version that supports Java 25,
             SPARK-53327 workaround should be reverted.
      -->
     <datasketches.version>6.2.0</datasketches.version>
-    <netty.version>4.2.17.Final</netty.version>
+    <netty.version>4.2.22.Final</netty.version>
     <netty-tcnative.version>2.0.83.Final</netty-tcnative.version>
     <icu4j.version>78.3</icu4j.version>
     <junit.version>6.0.3</junit.version>
@@ -344,7 +344,7 @@
     <spark.test.docker.removePulledImage>true</spark.test.docker.removePulledImage>
 
     <!-- Version used in Connect -->
-    <io.grpc.version>1.76.0</io.grpc.version>
+    <io.grpc.version>1.86.0</io.grpc.version>
     <mima.version>1.1.4</mima.version>
 
     <!-- Version used in Profiler -->
@@ -965,7 +965,7 @@
       <dependency>
         <groupId>at.yawk.lz4</groupId>
         <artifactId>lz4-java</artifactId>
-        <version>1.11.0</version>
+        <version>1.11.4</version>
       </dependency>
       <dependency>
         <groupId>com.github.luben</groupId>
